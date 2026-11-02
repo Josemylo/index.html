@@ -589,9 +589,10 @@ textarea{resize:vertical;min-height:78px}
     <div style="font-family:'Barlow Condensed',sans-serif;font-size:24px;font-weight:800;margin-bottom:4px" id="result-nivel">&#8212;</div>
     <div style="font-size:12px;color:var(--g400);margin-bottom:16px" id="result-info"></div>
     <div id="result-pilares" style="display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-bottom:16px"></div>
+    <div id="cl-estado-guardado" style="display:none;align-items:center;gap:10px;border:2px solid;border-radius:12px;padding:12px 14px;margin-bottom:12px"></div>
     <button class="btn-primary" id="btn-reintentar-cl" style="display:none;margin-bottom:10px;background:var(--red)">&#8635; Reintentar guardar</button>
     <button class="btn-primary" onclick="exportarPDFAuditoria()" style="margin-bottom:10px">&#128196; Descargar PDF</button>
-    <button class="btn-ghost" onclick="nuevaAuditoria()" style="width:100%;justify-content:center">+ Nuevo Check List</button>
+    <button class="btn-ghost" id="btn-nuevo-cl" onclick="nuevaAuditoria()" style="width:100%;justify-content:center">+ Nuevo Check List</button>
   </div>
   <div class="card" id="card-obs-audit" style="display:none">
     <div class="card-title">&#9888;&#65039; Observaciones de incumplimiento</div>
@@ -1154,6 +1155,7 @@ var PLANTA = {
   "camposExtraObservacion": true,
   "rondasAuditoria": 4,
   "auditoresExtraAuditoria": ["Fernando Meneses"],
+  "responsableVigenteEnPlanes": true,
   "normalizarSectores": {"OFIC. DE MEJORA CONTINUA":"OFIC. EXCELENCIA OPERACIONAL","OFIC. DE PLANEAMIENTO":"OFIC. DE PLANIFICACIÓN","SALA DE REUNIONES MC":"SALA KAIZEN","OFICINA DE PRODUCCIÓN":"OFIC. DE PRODUCCIÓN","OFIC. DE JEFATURA DE PLANTA":"OFIC. JEFATURA DE PLANTA","OFIC. DE JEF. DE PRODUCCIÓN":"OFIC. JEF. DE PRODUCCIÓN","TRATAMIENTO DE AGUAS":"TRATAMIENTO DE AGUA","LÍNEA 1":"LP01","LINEA 1":"LP01","LÍNEA 01":"LP01","LINEA 01":"LP01","LÍNEA 2":"LP02","LINEA 2":"LP02","LÍNEA 02":"LP02","LINEA 02":"LP02","LÍNEA 3":"LP03","LINEA 3":"LP03","LÍNEA 03":"LP03","LINEA 03":"LP03","LÍNEA 4":"LP04","LINEA 4":"LP04","LÍNEA 04":"LP04","LINEA 04":"LP04","LÍNEA 5":"LP05","LINEA 5":"LP05","LÍNEA 05":"LP05","LINEA 05":"LP05","LÍNEA 6":"LP06","LINEA 6":"LP06","LÍNEA 06":"LP06","LINEA 06":"LP06","LÍNEA 7":"LP07","LINEA 7":"LP07","LÍNEA 07":"LP07","LINEA 07":"LP07","LÍNEA 8":"LP08","LINEA 8":"LP08","LÍNEA 08":"LP08","LINEA 08":"LP08","LÍNEA 9":"LP09","LINEA 9":"LP09","LÍNEA 09":"LP09","LINEA 09":"LP09","LÍNEA 10":"LP10","LINEA 10":"LP10"},
   "logoConFondoBlanco": true,
   "supabaseUrl": "https://aedzzbrguoodnsynfpyl.supabase.co",
@@ -1798,6 +1800,7 @@ function _mismaPersona(a, b) {
 // Si el auditor escribió a otra persona a propósito, se respeta ese nombre.
 function respPlan(sector, guardado, respRegistro) {
   var vig = respN2(sector);
+  if (!PLANTA.responsableVigenteEnPlanes) return guardado || vig;   // planta que conserva el nombre guardado en cada plan
   if (!guardado) return vig;
   if (!vig) return guardado;
   var auto = _mismaPersona(guardado, respRegistro) || _mismaPersona(guardado, respN1(sector)) || _mismaPersona(guardado, vig)
@@ -2037,6 +2040,7 @@ function irPaso1() {
 
 function nuevaAuditoria() {
   auditData = {}; auditFotos = {}; auditFotosPrev = {}; auditMeta = {};
+  var _eg = document.getElementById("cl-estado-guardado"); if (_eg) _eg.style.display = "none";
   document.getElementById("a-auditor").value = "";
   onAuditorChange(); // limpia sector, área y responsable
   var bR = document.getElementById("btn-reintentar-cl"); if (bR) bR.style.display = "none";
@@ -2135,44 +2139,108 @@ async function finalizarAuditoria() {
   try { await guardarAuditoriaDB(pct, nivel.nivel, noOk); } finally { _guardandoCL = false; }
 }
 
+// ── Estado de guardado visible en la pantalla de resultado + aviso al cerrar la página ──
+var _clGuardandoActivo = false;
+window.addEventListener("beforeunload", function (e) {
+  if (!_clGuardandoActivo) return;
+  e.preventDefault();
+  e.returnValue = "El Check List todavía se está guardando. Si sales ahora podría perderse.";
+  return e.returnValue;
+});
+function _estadoGuardadoCL(tipo, texto, sub) {
+  var el = document.getElementById("cl-estado-guardado");
+  if (!el) return;
+  var est = {
+    guardando: ["#FEF3C7", "#92400E", "#F59E0B", '<span class="spinner" style="border-color:#92400E;border-top-color:transparent;width:16px;height:16px"></span>'],
+    fotos:     ["#E0F2FE", "#075985", "#38BDF8", '<span class="spinner" style="border-color:#075985;border-top-color:transparent;width:16px;height:16px"></span>'],
+    ok:        ["#DCFCE7", "#166534", "#22C55E", "✅"],
+    error:     ["#FEE2E2", "#991B1B", "#EF4444", "⚠️"]
+  }[tipo];
+  el.style.display = "flex";
+  el.style.background = est[0]; el.style.color = est[1]; el.style.borderColor = est[2];
+  el.innerHTML = '<div style="font-size:20px;line-height:1;flex-shrink:0;display:flex;align-items:center">' + est[3] + '</div>'
+    + '<div style="text-align:left;min-width:0"><div style="font-size:14px;font-weight:800">' + texto + '</div>'
+    + (sub ? '<div style="font-size:11.5px;font-weight:600;opacity:.85;margin-top:2px">' + sub + '</div>' : '') + '</div>';
+  var btnN = document.getElementById("btn-nuevo-cl");
+  if (btnN) { var bloquear = (tipo === "guardando" || tipo === "fotos"); btnN.disabled = bloquear; btnN.style.opacity = bloquear ? ".45" : "1"; }
+}
+
+// Copia local del Check List mientras se guarda: si se cierra la página antes de llegar a la base,
+// la app lo guarda sola la próxima vez que se abra.
+function _claveCLPendiente() { return "cl_pendiente_" + (PLANTA.id || "planta"); }
+// Se guardan como lista: si hubiera más de uno sin subir, no se pisan entre sí
+function _leerCLPendientes() {
+  try {
+    var v = JSON.parse(localStorage.getItem(_claveCLPendiente()) || "null");
+    if (!v) return [];
+    return Array.isArray(v) ? v : [v];   // compatibilidad con la versión de un solo pendiente
+  } catch (e) { return []; }
+}
+function _escribirCLPendientes(lista) {
+  try { if (lista.length) localStorage.setItem(_claveCLPendiente(), JSON.stringify(lista)); else localStorage.removeItem(_claveCLPendiente()); } catch (e) {}
+}
+function _guardarCLPendiente(payload) {
+  var id = "p" + Date.now() + Math.random().toString(36).slice(2, 6);
+  var l = _leerCLPendientes(); l.push({ _pid: id, payload: payload }); _escribirCLPendientes(l);
+  return id;
+}
+function _borrarCLPendiente(id) { _escribirCLPendientes(_leerCLPendientes().filter(function (x) { return x._pid !== id; })); }
+async function recuperarCLPendiente() {
+  var lista = _leerCLPendientes();
+  for (var i = 0; i < lista.length; i++) {
+    var item = lista[i], p = item && item.payload ? item.payload : item;   // formato antiguo: el payload directo
+    var id = item && item._pid;
+    if (!p || !p.sector) { _escribirCLPendientes(_leerCLPendientes().filter(function (x) { return x !== item && x._pid !== id; })); continue; }
+    try {
+      var mes = String(p.fecha || "").substring(0, 7);
+      var r = await sb.from(T.checklist).select("id,sector,auditor,fecha").gte("fecha", mes + "-01").lte("fecha", mes + "-31");
+      if (r.error) throw r.error;
+      // ¿Ya llegó a la base? (mismo sector, auditor y fecha) → solo se borra la copia, sin avisar nada
+      var ya = (r.data || []).some(function (x) { return normSector(x.sector) === normSector(p.sector) && x.auditor === p.auditor && x.fecha === p.fecha; });
+      if (!ya) {
+        var ins = await sb.from(T.checklist).insert(p).select();
+        if (ins.error) throw ins.error;
+        showToast("✅ Se recuperó y guardó el Check List de " + p.sector + " que no había terminado de guardarse");
+        try { await cargarAuditorias(); } catch (e) {}
+      }
+      _escribirCLPendientes(_leerCLPendientes().filter(function (x) { return id ? x._pid !== id : x !== item && !(x.sector === p.sector && x.fecha === p.fecha); }));
+    } catch (e) { console.warn("No se pudo recuperar el Check List pendiente (se reintentará la próxima vez):", e); }
+  }
+}
+
 async function guardarAuditoriaDB(pct, nivel, noOk) {
-  // Se congela todo ANTES de cualquier espera (subida de fotos), para que no se pierda nada
-  // aunque el usuario cambie de pantalla mientras se sube la foto.
+  // Se congela todo ANTES de cualquier espera, para que no se pierda nada aunque el usuario cambie de pantalla.
   const meta  = Object.assign({}, auditMeta);
   const datos = JSON.parse(JSON.stringify(auditData));
   const fotos = Object.assign({}, auditFotos);
   const btnR  = document.getElementById("btn-reintentar-cl");
   if (btnR) btnR.style.display = "none";
-  try {
-    // Subir fotos opcionales del plan de acción (si el auditor adjuntó alguna)
-    const fotosPlanUrls = {};
-    for (const c of noOk) {
-      if (fotos[c.num]) {
-        showToast("Subiendo foto del criterio " + c.num + "...");
-        try {
-          fotosPlanUrls[c.num] = await subirFoto(fotos[c.num]);
-        } catch (fotoErr) {
-          console.error("Error subiendo foto del plan de acción (criterio "+c.num+"):", fotoErr);
-          showToast("No se pudo subir la foto del criterio " + c.num + " (se guardará sin ella)", true);
-        }
-      }
-    }
 
+  const armar = function (fotosUrls) {
     const detalles = CRITERIOS.map(c => ({
       num: c.num, pilar: c.pilar, criterio: c.txt,
       respuesta:        datos[c.num]?.respuesta        || null,
       obs:              datos[c.num]?.obs              || "",
       responsable:      datos[c.num]?.responsable      || "",
       fecha_compromiso: datos[c.num]?.fecha_compromiso || "",
-      fotos:            fotosPlanUrls[c.num] ? [fotosPlanUrls[c.num]] : []
+      fotos:            fotosUrls[c.num] ? [fotosUrls[c.num]] : []
     }));
     const incumpl = noOk.map(c => ({
       num: c.num, pilar: c.pilar, criterio: c.txt,
       obs:              datos[c.num]?.obs              || "",
       responsable:      datos[c.num]?.responsable      || "",
       fecha_compromiso: datos[c.num]?.fecha_compromiso || "",
-      fotos: fotosPlanUrls[c.num] ? [fotosPlanUrls[c.num]] : [], estado: "Pendiente"
+      fotos: fotosUrls[c.num] ? [fotosUrls[c.num]] : [], estado: "Pendiente"
     }));
+    return { detalles: detalles, incumpl: incumpl };
+  };
+
+  const conFoto = noOk.filter(c => fotos[c.num]);
+  _clGuardandoActivo = true;
+  try {
+    // 1) Primero se guarda el Check List (sin fotos): en 1-2 segundos ya queda en el historial
+    _estadoGuardadoCL("guardando", "Guardando el Check List… no cierres esta página", "Espera la confirmación verde");
+    const base = armar({});
     const payload = {
       auditor:          String(meta.auditor       || ""),
       nro_auditoria:    String(meta.nro_auditoria || ""),
@@ -2182,26 +2250,56 @@ async function guardarAuditoriaDB(pct, nivel, noOk) {
       responsable:      String(meta.responsable   || ""),
       pct_cumplimiento: Number(pct),
       nivel:            String(nivel || ""),
-      detalles:         dbJson(detalles),
-      incumplimientos:  dbJson(incumpl)
+      detalles:         dbJson(base.detalles),
+      incumplimientos:  dbJson(base.incumpl)
     };
+    const pid = _guardarCLPendiente(payload);
+    const res = await conTimeout(sb.from(T.checklist).insert(payload).select(), 30000, "La conexión con la base tardó demasiado.");
+    if (res.error) throw new Error(res.error.message || res.error.details || res.error.hint || JSON.stringify(res.error));
+    _borrarCLPendiente(pid);
+    const nuevo = Array.isArray(res.data) ? res.data[0] : res.data;
 
-    const {error} = await sb.from(T.checklist).insert(payload).select();
-    if (error) throw new Error(error.message || error.details || error.hint || JSON.stringify(error));
+    // 2) Luego las fotos de los planes de acción (todas a la vez) y se agregan al registro ya guardado
+    if (conFoto.length && nuevo && nuevo.id != null) {
+      _estadoGuardadoCL("fotos", "✓ Check List guardado. Subiendo " + conFoto.length + " foto(s)…", "No cierres la página hasta que termine");
+      let listas = 0;
+      const urls = {};
+      await Promise.all(conFoto.map(function (c) {
+        return subirFoto(fotos[c.num]).then(function (u) { urls[c.num] = u; })
+          .catch(function (err) { console.error("Foto del criterio " + c.num + ":", err); })
+          .then(function () { listas++; _estadoGuardadoCL("fotos", "✓ Check List guardado. Subiendo fotos " + listas + "/" + conFoto.length + "…", "No cierres la página hasta que termine"); });
+      }));
+      const nOk = Object.keys(urls).length;
+      if (nOk) {
+        const conFotos = armar(urls);
+        const up = await sb.from(T.checklist).update({ detalles: dbJson(conFotos.detalles), incumplimientos: dbJson(conFotos.incumpl) }).eq("id", nuevo.id);
+        if (up.error) console.error("No se pudieron asociar las fotos:", up.error);
+      }
+      if (nOk < conFoto.length) {
+        _estadoGuardadoCL("ok", "Check List guardado en el historial", (conFoto.length - nOk) + " foto(s) no se pudieron subir; el Check List quedó guardado igual.");
+      } else {
+        _estadoGuardadoCL("ok", "Check List y fotos guardados en el historial", "Ya puedes cerrar la página o hacer un nuevo Check List.");
+      }
+    } else {
+      _estadoGuardadoCL("ok", "Check List guardado en el historial", "Ya puedes cerrar la página o hacer un nuevo Check List.");
+    }
     showToast("✅ Check List guardado");
-    await cargarAuditorias();
-  } catch(e) {
+    try { await cargarAuditorias(); } catch (e) {}
+  } catch (e) {
     console.error("Error guardando Check List:", e);
+    _estadoGuardadoCL("error", "No se guardó el Check List", "Revisa tu conexión y toca «Reintentar guardar». No cierres la página.");
     showToast("No se pudo guardar: " + (e.message || e) + ". Usa el botón Reintentar.", true);
     if (btnR) {
       btnR.style.display = "flex";
-      btnR.onclick = async function(){
+      btnR.onclick = async function () {
         if (_guardandoCL) return;
         _guardandoCL = true;
         auditMeta = meta; auditData = datos; auditFotos = fotos;
         try { await guardarAuditoriaDB(pct, nivel, noOk); } finally { _guardandoCL = false; }
       };
     }
+  } finally {
+    _clGuardandoActivo = false;
   }
 }
 
@@ -3065,7 +3163,26 @@ async function subirFoto(blob, onReintento) {
       }
     }
   }
+  // Respaldo: si ImgBB no acepta la foto, se guarda en el almacenamiento de Supabase (bucket "fotos-5s")
+  try {
+    return await conTimeout(subirFotoSupabase(blob), 30000, "La subida de la foto tardó demasiado.");
+  } catch (e2) {
+    console.warn("Respaldo Supabase Storage no disponible:", e2);
+  }
   throw ultimoError || new Error("No se pudo subir la foto");
+}
+
+async function subirFotoSupabase(blob) {
+  if (!sb.storage) throw new Error("Storage no disponible");
+  var paraSubir = blob;
+  try { paraSubir = await comprimirImagen(blob); } catch (e) {}
+  var ruta = (PLANTA.id || "planta") + "/" + hoyISO().substring(0, 7) + "/" + Date.now() + "_" + Math.random().toString(36).slice(2, 8) + ".jpg";
+  var r = await sb.storage.from("fotos-5s").upload(ruta, paraSubir, { contentType: "image/jpeg", upsert: false });
+  if (r.error) throw r.error;
+  var u = sb.storage.from("fotos-5s").getPublicUrl(ruta);
+  var url = u && u.data && u.data.publicUrl;
+  if (!url) throw new Error("Sin URL pública");
+  return url;
 }
 
 // ============================================================
@@ -6298,7 +6415,7 @@ function renderRankingDashboard() {
     llenar(id, sectoresOrdenados, id.endsWith("-a") ? "Sector A" : "Sector B");
   });
 
-  cargarInoperativos().finally(function(){ cargarTodo(); });
+  cargarInoperativos().finally(function(){ cargarTodo(); recuperarCLPendiente(); });
 })();
 
 </script>

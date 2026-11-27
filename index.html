@@ -1678,6 +1678,7 @@ function iniciarCheckList(modo) {
   const fechaEl = document.getElementById("a-fecha");
   if (nroEl)   nroEl.value   = mesLegible(mes) + (mesActualReasignado() ? " (puesta al día)" : "");
   if (fechaEl) fechaEl.value = now.toLocaleDateString("es-PE",{day:"2-digit",month:"2-digit",year:"numeric"});
+  _ajustarModoAuditoria();
   irPaso1();
   showAuditTab("nueva");
   _tmAplicar();
@@ -1685,6 +1686,22 @@ function iniciarCheckList(modo) {
   cargarAuditorias();
 }
 function iniciarAuditoriaCL() { iniciarCheckList("auditoria"); }
+// En Auditoría cualquier auditor del comité puede evaluar cualquier sector: se ajusta la lista y se ocultan las tarjetas por auditor asignado
+function _ajustarModoAuditoria() {
+  var sel = document.getElementById("a-auditor");
+  if (sel) {
+    var lista = esAud() ? audn_listaAuditores()
+      : _sortEs(Object.keys(AUDITORES_SECTORES).filter(function(a){ return (AUDITORES_SECTORES[a]||[]).length; }));
+    var h = '<option value="">— Selecciona auditor —</option>';
+    lista.forEach(function(v){ h += '<option value="' + String(v).replace(/"/g,'&quot;') + '">' + v + '</option>'; });
+    sel.innerHTML = h;
+    try { onAuditorChange(); } catch (e) {}
+  }
+  ["dk-cumplimiento-auditor", "dk-racha", "dk-pendientes"].forEach(function(id){
+    var e = document.getElementById(id), c = e && e.closest(".dash-card");
+    if (c) c.style.display = esAud() ? "none" : "";
+  });
+}
 
 function iniciarAuditoriaNew() {
   document.getElementById("pantalla-bienvenida").style.display = "none";
@@ -1764,7 +1781,7 @@ function onAuditorChange() {
   sectorBuscar.placeholder = "Buscar sector...";
   
   // Cargar sectores asignados al auditor
-  const sectores = (AUDITORES_SECTORES[auditor] || []).slice().sort();
+  const sectores = esAud() ? _sortEs(Object.keys(SECTOR_AREA_MAP)) : (AUDITORES_SECTORES[auditor] || []).slice().sort();
   sectores.forEach(sector => {
     sectorSelect.innerHTML += `<option value="${sector}">${sector}</option>`;
   });
@@ -1891,7 +1908,7 @@ function renderNuevaPendientes() {
       + 'Solo puedes completar los sectores que quedaron pendientes de <b>' + mesLegible(dest) + '</b> (puesta al día). Lo que registres cuenta para ' + mesLegible(dest) + '.</div>';
   } else if (esAud()) {
     el.innerHTML = '<div style="background:#E0F2FE;border:2px solid #38BDF8;color:#075985;border-radius:12px;padding:10px 14px;font-size:12.5px;line-height:1.4">'
-      + '<b>📋 Auditoría 5S · ' + mesLegible(_mesActual()) + '</b><br>Se evalúa 2 veces al año (una por semestre), cada auditor en sus sectores asignados.</div>';
+      + '<b>📋 Auditoría 5S · ' + mesLegible(_mesActual()) + '</b><br>Se evalúa 2 veces al año (una por semestre). La realiza el comité: puedes evaluar cualquier sector de la planta que aún no se haya auditado este semestre.</div>';
   } else el.innerHTML = "";
 }
 
@@ -4515,6 +4532,22 @@ function renderRankingAuditores() {
   var meses = nMeses === 12 ? _mesesAtras(new Date().getMonth() + 1) : _mesesAtras(nMeses);
 
   var nombres = auditoresConSectores(meses);
+  if (esAud()) {
+    var cnt = {};
+    (auditorias || []).forEach(function(a){ if (a.auditor && registroPasaFiltroCL(a) && meses.indexOf(perOf(a)) > -1) cnt[a.auditor] = (cnt[a.auditor] || 0) + 1; });
+    var rk = Object.keys(cnt).map(function(n){ return {nombre: n, n: cnt[n]}; }).sort(function(a, b){ return b.n - a.n || a.nombre.localeCompare(b.nombre, "es"); });
+    if (!rk.length) { el.innerHTML = '<p style="font-size:12px;color:var(--g400);text-align:center;padding:12px">Aún no hay auditorías en el periodo</p>'; return; }
+    var mx = rk[0].n;
+    el.innerHTML = '<div style="font-size:10.5px;color:var(--g400);margin-bottom:8px">Auditorías realizadas por cada integrante del comité</div>' + rk.map(function(r, i){
+      var medalla = i === 0 ? "&#129351;" : i === 1 ? "&#129352;" : i === 2 ? "&#129353;" : (i + 1) + ".";
+      return '<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">'
+        + '<div style="width:22px;text-align:center;font-size:13px;flex-shrink:0">' + medalla + '</div>'
+        + '<div style="flex:1;min-width:0"><div style="font-size:12px;font-weight:600;color:var(--g700);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + r.nombre + '</div>'
+        + '<div style="height:6px;background:var(--g100);border-radius:20px;overflow:hidden;margin-top:2px"><div style="height:100%;width:' + Math.round(r.n / mx * 100) + '%;background:#1B5E20;border-radius:20px"></div></div></div>'
+        + '<div style="font-size:12px;font-weight:800;color:#1B5E20;flex-shrink:0;white-space:nowrap">' + r.n + '</div></div>';
+    }).join("");
+    return;
+  }
   var ranking = nombres.map(function(nombre) {
     var mesesAud = meses.filter(function(m) {
       var h = sectoresHechosMes(m);
@@ -5064,7 +5097,11 @@ function calcRankingSectores(meses) {
   var ultMes = meses[meses.length - 1], A = asigMes(ultMes);
   return sectores.map(function (sector) {
     var auditor = null;
-    for (var a in A) { if ((A[a] || []).indexOf(sector) > -1) { auditor = a; break; } }
+    if (esAud()) {
+      var quien = {};
+      (auditorias || []).forEach(function (r) { if (r.sector === sector && r.auditor && meses.indexOf(perOf(r)) > -1) quien[r.auditor] = 1; });
+      auditor = Object.keys(quien).join(" / ") || "—";
+    } else for (var a in A) { if ((A[a] || []).indexOf(sector) > -1) { auditor = a; break; } }
     var todos = [];
     var valores = meses.map(function (m) {
       var reg = (auditorias || []).filter(function (a) { return a.sector === sector && perOf(a) === m; });
@@ -5153,15 +5190,15 @@ function exportarPDFGerencial(btn) {
     if (pendItems.length) {
       var pendBody = [];
       Object.entries(pendArea).sort(function (a, b) { return b[1].length - a[1].length; }).forEach(function (e) {
-        pendBody.push([{ content: ss(e[0]).toUpperCase() + "  (" + e[1].length + " pendiente" + (e[1].length > 1 ? "s" : "") + ")", colSpan: 3, styles: { fillColor: PDF_C.rojoClaro, textColor: PDF_C.rojo, fontStyle: "bold" } }]);
+        pendBody.push([{ content: ss(e[0]).toUpperCase() + "  (" + e[1].length + " pendiente" + (e[1].length > 1 ? "s" : "") + ")", colSpan: esAud() ? 2 : 3, styles: { fillColor: PDF_C.rojoClaro, textColor: PDF_C.rojo, fontStyle: "bold" } }]);
         e[1].slice().sort(function (a, b) { return String(a.sector).localeCompare(String(b.sector), "es"); }).forEach(function (it) {
-          pendBody.push([ss(it.sector), ss(it.auditor), ss(it.resp)]);
+          pendBody.push(esAud() ? [ss(it.sector), ss(it.resp)] : [ss(it.sector), ss(it.auditor), ss(it.resp)]);
         });
       });
       y = _pdfTabla(doc, {
         y: y, mar: mar, titulo: "1. SECTORES PENDIENTES DE REALIZAR - " + mesPendLbl.toUpperCase() + " (" + pendItems.length + " de " + totalP + ")",
         colTitulo: PDF_C.rojo, colCab: PDF_C.rojo2,
-        cols: [{ h: "SECTOR", w: 60 }, { h: "AUDITOR ASIGNADO", w: 56 }, { h: "RESPONSABLE DEL SECTOR", w: 66 }],
+        cols: esAud() ? [{ h: "SECTOR", w: 80 }, { h: "RESPONSABLE DEL SECTOR", w: 102 }] : [{ h: "SECTOR", w: 60 }, { h: "AUDITOR ASIGNADO", w: 56 }, { h: "RESPONSABLE DEL SECTOR", w: 66 }],
         body: pendBody
       }) + 10;
     } else {
@@ -5954,14 +5991,18 @@ function sectorExigibleMes(sector, ym, hechos) { return !!(hechos && hechos[sect
 
 // Asignación auditor → sectores vigente en un mes. Los meses anteriores a un cambio de sectorización
 // se miden con la asignación que había entonces (así no cambian los indicadores ya cerrados).
+// Auditoría: la hace el comité en conjunto, sin sectores asignados por auditor → se exigen todos los sectores de la planta
+var AUD_COMITE = "Comité de Auditoría 5S";
+function _asigAuditoriaLibre() { var o = {}; o[AUD_COMITE] = _sortEs(Object.keys(SECTOR_AREA_MAP)); return o; }
 function asigMes(ym) {
-  if (esAud()) return AUDITORES_SECTORES;
+  if (esAud()) return _asigAuditoriaLibre();
   var h = (typeof AUDITORES_SECTORES_HISTORICO !== "undefined" ? AUDITORES_SECTORES_HISTORICO : []);
   for (var i = 0; i < h.length; i++) { if (ym && ym <= h[i].hastaMes) return h[i].asignacion; }
   return AUDITORES_SECTORES;
 }
 // Todos los auditores con sectores en alguno de los meses indicados
 function auditoresConSectores(meses) {
+  if (esAud()) return audn_listaAuditores();
   var set = {};
   var ret = PLANTA.auditoresRetirados || [];
   (meses && meses.length ? meses : [_mesActual()]).forEach(function(m){ var A = asigMes(m); Object.keys(A).forEach(function(a){ if ((A[a] || []).some(sectorPasaFiltroCL) && ret.indexOf(a) < 0) set[a] = 1; }); });
@@ -6334,7 +6375,7 @@ function renderReconocimientoChecklist() {
     if (!fechaSector[a.sector] || a.fecha < fechaSector[a.sector]) fechaSector[a.sector] = a.fecha;
   });
   var meses = mesesSeguimiento(), hpm = {}; meses.forEach(function(m){ hpm[m] = sectoresHechosMes(m); });
-  var A = asigMes(mes), ret = PLANTA.auditoresRetirados || [];
+  var A = esAud() ? {} : asigMes(mes), ret = PLANTA.auditoresRetirados || [];
   var completos = [], avance = [];
   Object.keys(A).forEach(function(aud){
     if (ret.indexOf(aud) > -1) return;

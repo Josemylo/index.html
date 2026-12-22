@@ -665,7 +665,7 @@ textarea{resize:vertical;min-height:78px}
         <option value="12">Año en curso</option>
       </select>
     </div>
-    <div style="font-size:10px;color:var(--g400);margin:0 0 8px;font-style:italic">% de Check List completados sobre los posibles (1 por mes)</div>
+    <div id="rk-aud-sub" style="font-size:10px;color:var(--g400);margin:0 0 8px;font-style:italic">% de Check List completados sobre los posibles (1 por mes)</div>
     <div id="ranking-auditores-list"></div>
   </div>
   <div class="dash-card">
@@ -1697,6 +1697,7 @@ function _ajustarModoAuditoria() {
     sel.innerHTML = h;
     try { onAuditorChange(); } catch (e) {}
   }
+  var rkSub = document.getElementById("rk-aud-sub"); if (rkSub) rkSub.style.display = esAud() ? "none" : "";
   ["dk-cumplimiento-auditor", "dk-racha", "dk-pendientes"].forEach(function(id){
     var e = document.getElementById(id), c = e && e.closest(".dash-card");
     if (c) c.style.display = esAud() ? "none" : "";
@@ -1996,7 +1997,7 @@ function renderCriterios() {
       h += '<div style="font-size:11px;font-weight:700;color:var(--red);text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px">Plan de accion</div>';
       h += '<input type="text" id="obs-cl-' + c.num + '" placeholder="Plan de accion *" value="' + (d.obs||'') + '" oninput="setAuditField(' + c.num + ',\'obs\',this.value);this.style.borderColor=this.value.trim()?\'var(--g200)\':\'var(--red)\'" style="width:100%;padding:8px;border:1px solid var(--g200);border-radius:8px;font-size:13px;box-sizing:border-box;margin-bottom:6px">';
       h += '<input type="text" id="resp-cl-' + c.num + '" placeholder="Responsable" value="' + (d.responsable||auditMeta.responsable||'') + '" oninput="setAuditField(' + c.num + ',\'responsable\',this.value)" style="width:100%;padding:8px;border:1px solid var(--g200);border-radius:8px;font-size:13px;box-sizing:border-box;margin-bottom:6px">';
-      h += '<input type="date" id="fec-cl-' + c.num + '" title="Fecha tentativa (opcional)" value="' + (d.fecha_compromiso||'') + '" oninput="setAuditField(' + c.num + ',\'fecha_compromiso\',this.value)" style="width:100%;padding:8px;border:1px solid var(--g200);border-radius:8px;font-size:13px;box-sizing:border-box;margin-bottom:6px">';
+      h += _lblFechaCL() + '<input type="date" id="fec-cl-' + c.num + '" title="Fecha compromiso" min="' + hoyISO() + '" value="' + (d.fecha_compromiso||'') + '" oninput="setAuditField(' + c.num + ',\'fecha_compromiso\',this.value);this.style.borderColor=\'var(--g200)\';this.style.background=\'\'" style="width:100%;padding:8px;border:1px solid var(--g200);border-radius:8px;font-size:13px;box-sizing:border-box;margin-bottom:6px">';
       h += htmlFotoCL(c.num);
     }
     h += '</div>';
@@ -2031,7 +2032,7 @@ function setCriterio(num, resp) {
     h += '<div style="font-size:11px;font-weight:700;color:var(--red);text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px">Plan de accion</div>';
     h += '<input type="text" id="obs-cl-' + num + '" placeholder="Plan de accion *" value="' + (d.obs||'') + '" oninput="setAuditField(' + num + ',\'obs\',this.value);this.style.borderColor=this.value.trim()?\'var(--g200)\':\'var(--red)\'" style="width:100%;padding:8px;border:1px solid var(--g200);border-radius:8px;font-size:13px;box-sizing:border-box;margin-bottom:6px">';
     h += '<input type="text" id="resp-cl-' + num + '" placeholder="Responsable" value="' + (d.responsable||'') + '" oninput="setAuditField(' + num + ',\'responsable\',this.value)" style="width:100%;padding:8px;border:1px solid var(--g200);border-radius:8px;font-size:13px;box-sizing:border-box;margin-bottom:6px">';
-    h += '<input type="date" id="fec-cl-' + num + '" title="Fecha tentativa (opcional)" value="' + (d.fecha_compromiso||'') + '" oninput="setAuditField(' + num + ',\'fecha_compromiso\',this.value)" style="width:100%;padding:8px;border:1px solid var(--g200);border-radius:8px;font-size:13px;box-sizing:border-box;margin-bottom:6px">';
+    h += _lblFechaCL() + '<input type="date" id="fec-cl-' + num + '" title="Fecha compromiso" min="' + hoyISO() + '" value="' + (d.fecha_compromiso||'') + '" oninput="setAuditField(' + num + ',\'fecha_compromiso\',this.value);this.style.borderColor=\'var(--g200)\';this.style.background=\'\'" style="width:100%;padding:8px;border:1px solid var(--g200);border-radius:8px;font-size:13px;box-sizing:border-box;margin-bottom:6px">';
     h += htmlFotoCL(num);
   }
   card.innerHTML = h;
@@ -2082,6 +2083,11 @@ function nuevaAuditoria() {
 }
 
 var _guardandoCL = false;
+// Etiqueta de la fecha compromiso: obligatoria en el Check List mensual, opcional en la Auditoría semestral
+function _lblFechaCL() {
+  return '<div style="font-size:11px;font-weight:600;color:var(--g500);margin:2px 0 3px">Fecha compromiso '
+    + (esAud() ? '(opcional)' : '<span style="color:var(--red)">*</span>') + '</div>';
+}
 async function finalizarAuditoria() {
   if (_guardandoCL) return; // evita doble guardado por doble toque
   const evaluados = CRITERIOS.filter(c => auditData[c.num]?.respuesta != null).length;
@@ -2123,6 +2129,29 @@ async function finalizarAuditoria() {
       true
     );
     return;
+  }
+
+  // Check List mensual: la fecha compromiso es obligatoria y no puede ser anterior al día del Check List
+  if (!esAud()) {
+    const hoyCL = hoyISO();
+    const sinFecha = CRITERIOS.filter(c => auditData[c.num]?.respuesta === "NO" && !(auditData[c.num]?.fecha_compromiso || "").trim());
+    const fechaPasada = CRITERIOS.filter(c => auditData[c.num]?.respuesta === "NO" && (auditData[c.num]?.fecha_compromiso || "") && auditData[c.num].fecha_compromiso < hoyCL);
+    const malas = sinFecha.concat(fechaPasada);
+    if (malas.length) {
+      malas.forEach((c, i) => {
+        const fecEl = document.getElementById("fec-cl-" + c.num);
+        if (fecEl) {
+          fecEl.style.borderColor = "var(--red)";
+          fecEl.style.background  = "#FEF2F2";
+          if (i === 0) fecEl.scrollIntoView({behavior:"smooth", block:"center"});
+        }
+      });
+      if (sinFecha.length) showToast(sinFecha.length === 1
+        ? "El criterio " + sinFecha[0].num + " marcado como NO requiere la fecha compromiso"
+        : "Hay " + sinFecha.length + " criterios NO sin fecha compromiso", true);
+      else showToast("La fecha compromiso del criterio " + fechaPasada[0].num + " no puede ser anterior a hoy", true);
+      return;
+    }
   }
 
   const noOk  = CRITERIOS.filter(c => auditData[c.num]?.respuesta === "NO");
@@ -5832,6 +5861,7 @@ function mesActualReasignado() {
 
 // ── Textos: en modo Auditoría, "Check List" → "Auditoría" y "mes" → "semestre" ──
 var _TM_REEMPLAZOS = [
+  [/Check List realizados ÷ Check List exigidos/g, "Sectores auditados ÷ sectores de la planta"],
   [/Nuevo Check List/g, "Nueva Auditoría"], [/un nuevo Check List/g, "una nueva Auditoría"], [/nuevo Check List/g, "nueva Auditoría"],
   [/Check List y fotos guardados/g, "Auditoría y fotos guardadas"], [/Check List guardado/g, "Auditoría guardada"],
   [/No se guardó el Check List/g, "No se guardó la Auditoría"], [/Guardando el Check List/g, "Guardando la Auditoría"],
@@ -5839,6 +5869,7 @@ var _TM_REEMPLAZOS = [
   [/Finalizar Check List/g, "Finalizar Auditoría"],
   [/\bdel Check List\b/g, "de la Auditoría"], [/\bal Check List\b/g, "a la Auditoría"], [/\bel Check List\b/g, "la Auditoría"],
   [/\bEl Check List\b/g, "La Auditoría"], [/\bun Check List\b/g, "una Auditoría"], [/\bUn Check List\b/g, "Una Auditoría"],
+  [/\btodos los Check Lists?\b/g, "todas las Auditorías"], [/\bTODOS los Check Lists?\b/g, "TODAS las Auditorías"], [/\btodos sus Check Lists\b/g, "todas sus Auditorías"], [/\bTODOS sus Check Lists\b/g, "TODAS sus Auditorías"],
   [/\blos Check Lists?\b/g, "las Auditorías"], [/\bLos Check Lists?\b/g, "Las Auditorías"], [/\bsus Check Lists\b/g, "sus Auditorías"],
   [/Check Lists/g, "Auditorías"], [/Check List/g, "Auditoría"], [/CHECK LISTS/g, "AUDITORÍAS"], [/CHECK LIST/g, "AUDITORÍA"],
   [/check lists/g, "auditorías"], [/check list/g, "auditoría"],
@@ -6265,7 +6296,7 @@ function renderCumplimientoFechaChecklist() {
     + (pInop ? '<div style="font-size:10px;color:var(--g400);margin-top:3px">⛔ ' + pInop + ' check list(s) no exigidos por sectores inoperativos</div>' : '')
     + '<div style="display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 12px">'
     + porMes.map(function(x){ var p = x.total ? Math.round(x.done / x.total * 100) : 0; return '<span style="font-size:10.5px;background:var(--g50);border-radius:6px;padding:3px 8px;color:var(--g600)"><strong style="text-transform:capitalize">' + _mesCorto(x.mes) + '</strong> <span style="color:' + _colPct(p) + ';font-weight:800">' + p + '%</span> (' + x.done + '/' + x.total + ')</span>'; }).join("")
-    + '</div>' + '<div style="font-size:10.5px;color:var(--g400)">El detalle por auditor está en la tabla "Cumplimiento mensual por auditor".</div>';
+    + '</div>' + (esAud() ? '' : '<div style="font-size:10.5px;color:var(--g400)">El detalle por auditor está en la tabla "Cumplimiento mensual por auditor".</div>');
   el.innerHTML = h;
 }
 
